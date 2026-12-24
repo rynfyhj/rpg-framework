@@ -1,0 +1,13 @@
+{
+    "site_title": "RPG Framework",
+    "it_works": "Çalışıyor!",
+    "not_found": "404 Sayfa Bulunamadı!",
+    "server_error": "500 Sunucu Hatası!",
+    "error_generic": "Bir hata oluştu. Lütfen daha sonra tekrar deneyin.",
+    "framework": "Framework",
+    "version": "Sürüm",
+    "php": "PHP",
+    "server": "Sunucu",
+    "mission": "Yeni göreve hazırım!",
+    "language": "Dil"
+}

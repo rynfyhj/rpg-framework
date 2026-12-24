@@ -1,0 +1,13 @@
+{
+    "site_title": "RPG Framework",
+    "it_works": "It Works!",
+    "not_found": "404 Not Found!",
+    "server_error": "500 Server Error!",
+    "error_generic": "Something went wrong. Please try again later.",
+    "framework": "Framework",
+    "version": "Version",
+    "php": "PHP",
+    "server": "Server",
+    "mission": "I am ready for the new mission!",
+    "language": "Language"
+}

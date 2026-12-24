@@ -1,5 +1,5 @@
 body {
-    width: 100wh;
+    width: 100vw;
     height: 100vh;
     overflow: hidden;
     background-image: url("/assets/img/rpg-v1-background.jpg");
@@ -9,7 +9,7 @@ body {
     -o-background-size: cover;
     background-size: cover;
 }
-div {
+div.card {
     width: 300px;
     height: auto;
     margin-left: -320px;
@@ -20,6 +20,40 @@ div {
     -webkit-animation-delay: 0.3s;
     animation: slide 0.5s forwards;
     animation-delay: 0.3s;
+}
+
+.lang {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .85);
+    font: 12px/1.4 sans-serif;
+    user-select: none;
+}
+
+.lang a {
+    display: inline-block;
+    width: 28px;
+    padding: 2px 0;
+    text-align: center;
+    text-decoration: none;
+    color: #595046;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.lang a:hover {
+    background: rgba(123, 103, 71, .15);
+}
+
+.lang a.active {
+    color: #fff;
+    background: rgba(89, 79, 65, 1.0);
+    cursor: default;
 }
 @-webkit-keyframes slide {
     100% { margin-left: 0; }
@@ -51,7 +85,7 @@ table tbody tr td:first-of-type {
     color: rgba(255, 255, 255, 1.0);
     background: rgba(123, 103, 71, 1.0);
 }
-p {
+p.mission {
     position: absolute;
     bottom: 0px;
     left: 0px;
@@ -71,36 +105,35 @@ p {
     from { width: 0 }
     to { width: 100% }
 }
-span {
+p.mission span {
     position: absolute;
     bottom: 5px;
+    display: inline-block;
     overflow: hidden;
     white-space: nowrap;
-    -webkit-animation: typing 3s steps(60, end) forwards, blink 1s infinite;
-    -webkit-animation-delay: .7s;
-    animation: typing 3s steps(60, end) forwards, blink 1s infinite;
-    animation-delay: .7s;
     width: 0;
-    max-width: 436px;
+    max-width: 90vw;
     font-size: 28px;
     font-weight: 900;
     padding: 0px 20px 0px 20px;
     color: rgba(255, 255, 255, 1.0);
-    border-right: 5px solid rgba(255, 255, 255, 1.0);
+    border-right: 4px solid transparent;
+    -webkit-animation: typing 2.6s steps(32, end) .7s forwards, caret .5s steps(1, end) .7s 5 forwards;
+    animation: typing 2.6s steps(32, end) .7s forwards, caret .5s steps(1, end) .7s 5 forwards;
 }
 @-webkit-keyframes typing {
     from { width: 0 }
-    to { width: 100% }
+    to { width: 36ch }
 }
 @keyframes typing {
     from { width: 0 }
-    to { width: 100% }
+    to { width: 36ch }
 }
-@-webkit-keyframes blink {
-    from { border-color: transparent }
-    to { border-color: rgba(255, 255, 255, 1.0) }
+@-webkit-keyframes caret {
+    0%, 50% { border-color: rgba(255, 255, 255, 1.0) }
+    50.01%, 100% { border-color: transparent }
 }
-@keyframes blink {
-    from { border-color: transparent }
-    to { border-color: rgba(255, 255, 255, 1.0) }
+@keyframes caret {
+    0%, 50% { border-color: rgba(255, 255, 255, 1.0) }
+    50.01%, 100% { border-color: transparent }
 }

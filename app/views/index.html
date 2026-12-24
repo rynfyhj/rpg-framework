@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang_code}}">
 
 <head>
 
@@ -14,31 +14,33 @@
 
 <body>
 
-<div>
-    <h1>It Works!</h1>
+<div class="lang">{{{lang_switch}}}</div>
+
+<div class="card">
+    <h1>{{it_works}}</h1>
     <table>
         <tbody>
             <tr>
-                <td>Framework</td>
+                <td>{{framework}}</td>
                 <td>{{application}}</td>
             </tr>
             <tr>
-                <td>Version</td>
                 <td>{{version}}</td>
+                <td>{{version_number}}</td>
             </tr>
             <tr>
-                <td>PHP</td>
+                <td>{{php}}</td>
                 <td>{{phpver}}</td>
             </tr>
             <tr>
-                <td>Server</td>
+                <td>{{server}}</td>
                 <td>{{software}}</td>
             </tr>
         </tbody>
     </table>
 </div>
-<p>
-    <span>I am ready for the new mission!</span>
+<p class="mission">
+    <span>{{mission}}</span>
 </p>
 
 </body>

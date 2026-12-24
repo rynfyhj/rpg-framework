@@ -8,12 +8,21 @@ class init
         self::directory_access();
     }
 
-    public static function directory_access()
+    /** @return void */
+    public static function directory_access() : void
     {
-        $access_log = settings::$root."/system/logs/access/".settings::$date.".json";
-        $error_log = settings::$root."/system/logs/error/".settings::$date.".json";
+        $access_dir = settings::$root."/system/logs/access";
+        $error_dir  = settings::$root."/system/logs/error";
 
-        if (!is_writable(dirname($access_log)) || !is_writable(dirname($error_log)))
+        foreach ([$access_dir, $error_dir] as $dir)
+        {
+            if (!is_dir($dir))
+            {
+                @mkdir($dir, 0775, true);
+            }
+        }
+
+        if (!is_writable($access_dir) || !is_writable($error_dir))
         {
             $result = json_encode
             ([
@@ -22,7 +31,12 @@ class init
                 "message" => "Logs directory is not writable!"
             ]);
 
-            header("Content-Type: application/json");
+            if (!headers_sent())
+            {
+                header("Content-Type: application/json");
+                http_response_code(500);
+            }
+
             echo $result;
             die();
         }

@@ -4,7 +4,7 @@
     "type": "project",
     "license": "MIT",
     "require": {
-        "php": ">=7.4"
+        "php": ">=8.1"
     },
     "autoload": {
         "classmap": [
@@ -17,6 +17,8 @@
     },
     "scripts": {
         "serve": "@php -S 127.0.0.1:8000 -t public",
+        "lint": "find app system public tests -name '*.php' -exec php -l {} \\;",
+        "test": "@php tests/run.php",
         "post-install-cmd": [
             "@php -r \"is_dir('system/logs/access') || mkdir('system/logs/access', 0775, true);\"",
             "@php -r \"is_dir('system/logs/error') || mkdir('system/logs/error', 0775, true);\""

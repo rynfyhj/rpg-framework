@@ -1,24 +1,55 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{lang_code}}">
 
 <head>
 
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>It Works!</title>
+    <title>{{it_works}}</title>
 
     <style>
         body {
-            width:100wh;
+            width:100vw;
             height:100vh;
             display:flex;
             margin:0 auto;
             align-items:center;
             justify-content:center;
+            font-family: sans-serif;
         }
         h1 {
             height:44px;
+        }
+        .lang {
+            position:fixed;
+            top:16px;
+            right:16px;
+            display:inline-flex;
+            gap:2px;
+            padding:2px;
+            border-radius:4px;
+            background:rgba(255,255,255,.85);
+            font:12px/1.4 sans-serif;
+            user-select:none;
+        }
+        .lang a {
+            display:inline-block;
+            width:28px;
+            padding:2px 0;
+            text-align:center;
+            text-decoration:none;
+            color:#595046;
+            border-radius:3px;
+            cursor:pointer;
+        }
+        .lang a:hover {
+            background:rgba(123,103,71,.15);
+        }
+        .lang a.active {
+            color:#fff;
+            background:rgba(89,79,65,1.0);
+            cursor:default;
         }
     </style>
 
@@ -26,7 +57,9 @@
 
 <body>
 
-<h1>It Works!</h1>
+<div class="lang">{{{lang_switch}}}</div>
+
+<h1>{{it_works}}</h1>
 
 </body>
 </html>

@@ -9,31 +9,51 @@ class session extends model
         $this->start();
     }
 
-    public function start()
+    /** @return void */
+    public function start() : void
     {
+        if (session_status() === PHP_SESSION_ACTIVE)
+        {
+            return;
+        }
+
+        if (headers_sent())
+        {
+            return;
+        }
+
         session_name("user");
         session_start();
     }
 
-    public function count()
+    /** @return int */
+    public function count() : int
     {
         $query = $this->db->query("SELECT COUNT(*) FROM sessions");
         $data = $this->db->fetchColumn($query);
-      
-        return ($data) ? $data : 0;
+
+        return is_numeric($data) ? (int)$data : 0;
     }
 
-    public function online()
+    /** @return int */
+    public function online() : int
     {
         $query = $this->db->query("SELECT COUNT(user) FROM sessions WHERE user != 0");
         $data = $this->db->fetchColumn($query);
-      
-        return ($data) ? $data : 0;
+
+        return is_numeric($data) ? (int)$data : 0;
     }
 
-    public function get($id, $column)
+    /**
+     * @param string $id
+     * @param string $column
+     * @return mixed
+     */
+    public function get(string $id, string $column) : mixed
     {
-        $query = $this->db->prepare("SELECT $column FROM sessions WHERE session = :session");
+        $column_sql = $this->db->quote_identifier($column);
+
+        $query = $this->db->prepare("SELECT ".$column_sql." FROM sessions WHERE session = :session");
         $this->db->bind($query, ":session", $id);
         $this->db->execute($query);
 
@@ -47,85 +67,95 @@ class session extends model
         return $row->$column;
     }
 
-    public function read($id)
+    /**
+     * @param string $id
+     * @return \stdClass
+     */
+    public function read(string $id) : stdClass
     {
         $query = $this->db->prepare("SELECT * FROM sessions WHERE session = :session");
         $this->db->bind($query, ":session", $id);
         $this->db->execute($query);
 
-        $data = $this->db->fetch($query);
-        return $this->fetch($data);
+        $row = $this->db->fetch($query);
+
+        return $row instanceof stdClass ? $row : new stdClass;
     }
 
-    public function write($id, $user = 0)
+    /**
+     * @param string $id
+     * @param mixed $user
+     * @return int 1 | 0
+     */
+    public function write(string $id, mixed $user = 0) : int
     {
-        $array = array 
-        (
+        $array = [
             "session"   => $id,
             "user"      => $user,
             "ip"        => settings::$ip,
             "timestamp" => settings::$date." ".settings::$time,
-            "browser"   => settings::$ua
-        );
+            "browser"   => settings::$ua,
+        ];
 
-        $keys = implode(", ", array_keys($array));
-        $vals  = implode(", :", array_keys($array));
+        $data = $this->db->upsert("sessions", $array, ["session"]);
 
-        $query = $this->db->prepare("REPLACE INTO sessions ($keys) VALUES (:$vals)");
-
-        $this->db->auto_bind($query, $array);
-        $data = $this->db->execute($query);
-
-        return ($data) ? 1 : 0;
+        return $data ? 1 : 0;
     }
 
-    public function control($id)
+    /**
+     * @param string $id
+     * @return void
+     */
+    public function control(string $id) : void
     {
-        if ($this->count() != 0)
-        {
-            if ($this->get($id, "user") != 0)
-            {
-                $this->write($id, $this->get($id, "user"));
-            }
-            else
-            {
-                $this->write($id);
-            }
-        }
-        else
-        {
-            $this->write($id);
-        }
+        $user = $this->get($id, "user");
 
+        $this->write($id, $user ?: 0);
         $this->clean();
     }
 
-    public function destroy($id)
+    /**
+     * @param string $id
+     * @return int 1 | 0
+     */
+    public function destroy(string $id) : int
     {
         $query = $this->db->prepare("DELETE FROM sessions WHERE session = :session");
         $this->db->bind($query, ":session", $id);
         $data = $this->db->execute($query);
-      
+
         if ($data)
         {
-            session_destroy();
+            if (session_status() === PHP_SESSION_ACTIVE)
+            {
+                $_SESSION = [];
+                session_destroy();
+            }
+
             return 1;
         }
-        else
+
+        return 0;
+    }
+
+    /** @return bool */
+    public function clean() : bool
+    {
+        $limit = date("Y-m-d H:i:s", time() - 15 * 60);
+
+        $query = $this->db->prepare("DELETE FROM sessions WHERE timestamp < :timestamp");
+        $this->db->bind($query, ":timestamp", $limit);
+
+        return $this->db->execute($query);
+    }
+
+    /** @return void */
+    public function close() : void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE)
         {
-            return 0;
+            session_write_close();
         }
-    }
-
-    public function clean()
-    {
-        $result = $this->db->prepare("DELETE FROM sessions WHERE timestamp < (NOW() - INTERVAL 15 MINUTE)");
-        $this->db->execute($result);
-    }
-
-    public function close()
-    {
-        session_write_close();
     }
 
     public function __destruct()

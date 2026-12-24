@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="{{lang_code}}">
+
+<head>
+
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>{{server_error}}</title>
+
+    <style>
+        body {
+            width:100vw;
+            height:100vh;
+            display:flex;
+            margin:0 auto;
+            align-items:center;
+            justify-content:center;
+            font-family: sans-serif;
+        }
+        h1 {
+            height:44px;
+        }
+        .lang {
+            position:fixed;
+            top:16px;
+            right:16px;
+            display:inline-flex;
+            gap:2px;
+            padding:2px;
+            border-radius:4px;
+            background:rgba(255,255,255,.85);
+            font:12px/1.4 sans-serif;
+            user-select:none;
+        }
+        .lang a {
+            display:inline-block;
+            width:28px;
+            padding:2px 0;
+            text-align:center;
+            text-decoration:none;
+            color:#595046;
+            border-radius:3px;
+            cursor:pointer;
+        }
+        .lang a:hover {
+            background:rgba(123,103,71,.15);
+        }
+        .lang a.active {
+            color:#fff;
+            background:rgba(89,79,65,1.0);
+            cursor:default;
+        }
+        pre {
+            max-width:80vw;
+            overflow:auto;
+            padding:12px;
+            background:#f5f5f5;
+        }
+    </style>
+
+</head>
+
+<body>
+
+<div class="lang">{{{lang_switch}}}</div>
+
+<div>
+    <h1>{{server_error}}</h1>
+    <p>{{error_generic}}</p>
+    <pre>{{error_detail}}</pre>
+</div>
+
+</body>
+</html>
