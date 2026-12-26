@@ -3,7 +3,7 @@
 class index extends controller
 {
 
-    public function main() : void
+    public function main(): void
     {
         $this->data->title = "RPG Framework";
         $this->data->application = "rpg";

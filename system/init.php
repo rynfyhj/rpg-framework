@@ -27,6 +27,11 @@ class init
 
             if (!is_dir($dir) || !is_writable($dir))
             {
+                if (PHP_SAPI === 'cli')
+                {
+                    continue;
+                }
+
                 $result = json_encode(
                     [
                         "status"  => "error",
