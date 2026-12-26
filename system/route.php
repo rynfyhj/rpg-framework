@@ -3,47 +3,228 @@
 class route
 {
 
-    /** @return void */
-    public static function app() : void
+    /** @var array<string,array<int,array{pattern:string,params:array<int,string>,target:string|callable}>> */
+    public static $map = array();
+
+    /** @var array<string,mixed> */
+    public static $params = array();
+
+    /**
+     * @param mixed $uri
+     * @param mixed $target
+     * @return void
+     */
+    public static function get($uri, $target) : void
+    {
+        self::add("GET", $uri, $target);
+    }
+
+    /**
+     * @param mixed $uri
+     * @param mixed $target
+     * @return void
+     */
+    public static function post($uri, $target) : void
+    {
+        self::add("POST", $uri, $target);
+    }
+
+    /**
+     * @param mixed $uri
+     * @param mixed $target
+     * @return void
+     */
+    public static function any($uri, $target) : void
+    {
+        self::add("GET", $uri, $target);
+        self::add("POST", $uri, $target);
+    }
+
+    /**
+     * @param mixed $method
+     * @param mixed $uri
+     * @param mixed $target
+     * @return void
+     */
+    public static function add($method, $uri, $target) : void
+    {
+        $uri     = "/".trim((string)$uri, "/");
+        $params  = array();
+        $pattern = array();
+
+        foreach (explode("/", $uri) as $segment)
+        {
+            if (preg_match("/^\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}$/D", $segment, $match) === 1)
+            {
+                $params[]  = $match[1];
+                $pattern[] = "([^/]+)";
+            }
+            else
+            {
+                $pattern[] = preg_quote($segment, "#");
+            }
+        }
+
+        $method = strtoupper((string)$method);
+        if (!isset(self::$map[$method]))
+        {
+            self::$map[$method] = array();
+        }
+
+        self::$map[$method][] = array(
+            "pattern" => "#^".implode("/", $pattern)."$#D",
+            "params"  => $params,
+            "target"  => $target,
+        );
+    }
+
+    /**
+     * @param mixed $method
+     * @param mixed $path
+     * @return bool
+     */
+    public static function dispatch($method, $path) : bool
+    {
+        $path = "/".trim((string)$path, "/");
+        if ($path === "//")
+        {
+            $path = "/";
+        }
+
+        $method = strtoupper((string)$method);
+        $list = isset(self::$map[$method]) ? self::$map[$method] : array();
+
+        foreach ($list as $route)
+        {
+            $matches = array();
+
+            if (preg_match($route["pattern"], $path, $matches) !== 1)
+            {
+                continue;
+            }
+
+            self::$params = array();
+
+            foreach ($route["params"] as $i => $name)
+            {
+                $value = urldecode((string)($matches[$i + 1] ?? ""));
+                self::$params[$name] = $value;
+                if (!isset($_GET[$name]))
+                {
+                    $_GET[$name] = $value;
+                }
+            }
+
+            $target = $route["target"];
+
+            if (is_string($target))
+            {
+                $parts = explode("@", $target, 2);
+                $class = $parts[0];
+                $action = isset($parts[1]) ? $parts[1] : "main";
+
+                if (preg_match("/^[a-zA-Z_][a-zA-Z0-9_]*$/D", $class) !== 1
+                    || preg_match("/^[a-zA-Z_][a-zA-Z0-9_]*$/D", $action) !== 1)
+                {
+                    continue;
+                }
+
+                $file = settings::$root."/app/controllers/".$class.".php";
+
+                if (!is_file($file))
+                {
+                    continue;
+                }
+
+                require_once $file;
+
+                if (!class_exists($class, false))
+                {
+                    continue;
+                }
+
+                $controller = new $class;
+
+                if (!is_callable(array($controller, $action)))
+                {
+                    continue;
+                }
+
+                call_user_func(array($controller, $action));
+
+                return true;
+            }
+
+            if (is_callable($target))
+            {
+                call_user_func_array($target, array_values(self::$params));
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param mixed $name
+     * @return mixed
+     */
+    public static function param($name = null) : mixed
+    {
+        if ($name !== null)
+        {
+            return isset(self::$params[$name]) ? self::$params[$name] : null;
+        }
+
+        return self::$params;
+    }
+
+    public static function app(): void
     {
         if (settings::$logs == 1)
         {
-            register_shutdown_function([__CLASS__, "log_access"]);
+            log::access();
         }
 
-        require_once settings::$root."/app/root/controller.php";
+        require settings::$root."/app/root/controller.php";
 
-        self::set_from_query(settings::$query);
+        $path = parse_url($_SERVER["REQUEST_URI"] ?? "/", PHP_URL_PATH);
+        $path = urldecode($path ?: "/");
 
-        $routes_file = settings::$root."/app/root/routes.php";
-
-        if (is_file($routes_file))
+        if ($path == "/")
         {
-            require_once $routes_file;
-
-            if (class_exists("routes", false) && routes::dispatch(settings::$method, settings::$path))
-            {
-                return;
-            }
+            $controller = settings::$index;
+        }
+        else
+        {
+            $segments = array_values(array_filter(explode("/", $path), "strlen"));
+            $controller = $segments[0] ?? settings::$index;
         }
 
-        $url = explode("/", settings::$path);
-        $name = $url[1] ?? "";
-
-        if (self::valid_name($name) && self::has_controller($name))
+        if (!self::is_valid_name($controller))
         {
-            self::dispatch($name);
+            self::not_found();
             return;
         }
 
-        if (settings::$path === "/" || settings::$path === "")
+        $file = settings::$root."/app/controllers/".$controller.".php";
+
+        if (is_file($file))
         {
-            if (self::valid_name(settings::$index) && self::has_controller(settings::$index))
+            require $file;
+
+            if (class_exists($controller))
             {
-                self::dispatch(settings::$index);
+                call_user_func([new $controller, "main"]);
                 return;
             }
 
+            self::not_found();
+            return;
+        }
+
+        if ($path == "/")
+        {
             self::index();
             return;
         }
@@ -51,110 +232,56 @@ class route
         self::not_found();
     }
 
-    /**
-     * @param array<int,string>|string $param
-     * @return void
-     */
-    public static function set(array|string $param = array()) : void
+    public static function is_valid_name(mixed $name): bool
     {
-        $query = is_array($param) ? implode("&", $param) : (string)$param;
-
-        self::set_from_query($query);
+        return is_string($name) && preg_match('/^[a-zA-Z0-9_]+$/', $name);
     }
 
     /**
-     * @param string $query
+     * @param array<int,string> $param
      * @return void
      */
-    public static function set_from_query(string $query) : void
+    public static function set(array $param = array()): void
     {
-        $parsed = [];
+        unset($_GET);
 
-        parse_str((string)$query, $parsed);
-
-        $_GET = $parsed;
-    }
-
-    /** @return void */
-    public static function index() : void
-    {
-        rpg::template("index", rpg::language());
-    }
-
-    /** @return void */
-    public static function not_found() : void
-    {
-        if (!headers_sent())
+        if (count($param) > 0)
         {
-            http_response_code(404);
-        }
-
-        if (rpg::is_api())
-        {
-            header("Content-Type: application/json");
-            echo json_encode(["status" => 404, "message" => "Not Found"]);
-            return;
-        }
-
-        $name = settings::$not_found;
-
-        if (self::valid_name($name) && self::has_controller($name))
-        {
-            require_once settings::$root."/app/controllers/".$name.".php";
-
-            $controller = new $name;
-
-            if (is_callable([$controller, "main"]))
+            foreach ($param as $value)
             {
-                call_user_func([$controller, "main"]);
+                $x = explode("=", $value, 2);
+
+                if (isset($x[0]) && $x[0] !== "")
+                {
+                    $_GET[$x[0]] = isset($x[1]) ? urldecode($x[1]) : "";
+                }
+            }
+        }
+    }
+
+    public static function index(): void
+    {
+        echo file_get_contents(settings::$root."/system/templates/index.html");
+    }
+
+    public static function not_found(): void
+    {
+        http_response_code(404);
+
+        $controller = settings::$not_found;
+
+        if (self::is_valid_name($controller) && is_file(settings::$root."/app/controllers/".$controller.".php"))
+        {
+            require settings::$root."/app/controllers/".$controller.".php";
+
+            if (class_exists($controller))
+            {
+                call_user_func([new $controller, "main"]);
                 return;
             }
         }
 
-        rpg::template("404", rpg::language());
-    }
-
-    /** @return void */
-    public static function log_access() : void
-    {
-        log::access();
-    }
-
-    /**
-     * @param mixed $name
-     * @return bool
-     */
-    private static function valid_name(mixed $name) : bool
-    {
-        return is_string($name) && preg_match("/^[a-zA-Z_][a-zA-Z0-9_]*$/D", $name) === 1;
-    }
-
-    /**
-     * @param string $name
-     * @return bool
-     */
-    private static function has_controller(string $name) : bool
-    {
-        return is_file(settings::$root."/app/controllers/".$name.".php");
-    }
-
-    /**
-     * @param string $name
-     * @return void
-     */
-    private static function dispatch(string $name) : void
-    {
-        require_once settings::$root."/app/controllers/".$name.".php";
-
-        $controller = new $name;
-
-        if (!is_callable([$controller, "main"]))
-        {
-            self::not_found();
-            return;
-        }
-
-        call_user_func([$controller, "main"]);
+        echo file_get_contents(settings::$root."/system/templates/404.html");
     }
 
 }

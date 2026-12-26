@@ -1,65 +1,84 @@
 <!DOCTYPE html>
-<html lang="{{lang_code}}">
+<html lang="tr">
 
 <head>
-
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>{{not_found}}</title>
-
+    <title>404 - Sayfa Bulunamadı</title>
     <style>
+        :root { --bg:#f7f7f8; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#e73f18; }
+        * { box-sizing: border-box; }
         body {
-            width:100vw;
-            height:100vh;
-            display:flex;
-            margin:0 auto;
-            align-items:center;
-            justify-content:center;
-            font-family: sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            background: linear-gradient(180deg, #fafafa 0%, var(--bg) 100%);
+            color: var(--text);
         }
+        .card {
+            width: 100%;
+            max-width: 560px;
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            padding: 40px 28px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,.04);
+        }
+        .code {
+            margin: 0;
+            font-size: 72px;
+            line-height: 1;
+            font-weight: 800;
+            letter-spacing: -2px;
+            color: #111827;
+        }
+        .code span { color: var(--accent); }
         h1 {
-            height:44px;
+            margin: 16px 0 10px;
+            font-size: 28px;
+            line-height: 1.2;
         }
-        .lang {
-            position:fixed;
-            top:16px;
-            right:16px;
-            display:inline-flex;
-            gap:2px;
-            padding:2px;
-            border-radius:4px;
-            background:rgba(255,255,255,.85);
-            font:12px/1.4 sans-serif;
-            user-select:none;
+        p {
+            margin: 0 0 24px;
+            color: var(--muted);
+            font-size: 16px;
+            line-height: 1.6;
         }
-        .lang a {
-            display:inline-block;
-            width:28px;
-            padding:2px 0;
-            text-align:center;
-            text-decoration:none;
-            color:#595046;
-            border-radius:3px;
-            cursor:pointer;
+        .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+        .btn {
+            display: inline-block;
+            padding: 10px 18px;
+            border-radius: 10px;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 600;
+            border: 1px solid var(--line);
+            color: var(--text);
+            background: #fff;
         }
-        .lang a:hover {
-            background:rgba(123,103,71,.15);
-        }
-        .lang a.active {
-            color:#fff;
-            background:rgba(89,79,65,1.0);
-            cursor:default;
+        .btn-primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #fff;
         }
     </style>
-
 </head>
 
 <body>
-
-<div class="lang">{{{lang_switch}}}</div>
-
-<h1>{{not_found}}</h1>
-
+    <main class="card">
+        <p class="code">4<span>0</span>4</p>
+        <h1>Sayfa Bulunamadı</h1>
+        <p>Aradığınız sayfa taşınmış, silinmiş ya da hiç var olmamış olabilir.</p>
+        <div class="actions">
+            <a class="btn btn-primary" href="/">Ana Sayfa</a>
+            <a class="btn" href="javascript:history.back()">Geri Dön</a>
+        </div>
+    </main>
 </body>
+
 </html>

@@ -5,98 +5,93 @@ class security
 
     /**
      * @param mixed $data
-     * @return string
-     * @deprecated escape_html() kullanın / use escape_html()
+     * @return mixed
      */
-    public static function xss_protection(mixed $data) : string
+    public static function xss_protection(mixed $data): mixed
     {
-        return str_replace(['"', "'", "<", ">", '\\', "/"], '', self::text($data));
+        if (is_array($data))
+        {
+            foreach ($data as $key => $value)
+            {
+                $data[$key] = self::xss_protection($value);
+            }
+
+            return $data;
+        }
+
+        return htmlspecialchars((string) $data, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /**
      * @param mixed $data
-     * @return string
+     * @return mixed
      */
-    public static function escape_html(mixed $data) : string
+    public static function xss_detection(mixed $data): mixed
     {
-        return htmlspecialchars(self::text($data), ENT_QUOTES | ENT_SUBSTITUTE, "UTF-8");
+        $xss = stripos(" " . (string) $data, "<script");
+
+        if ($xss !== false)
+        {
+            return 1;
+        }
+
+        return $data;
     }
 
     /**
      * @param mixed $data
-     * @return int 1 | 0
+     * @return mixed
      */
-    public static function xss_detection(mixed $data) : int
+    public static function shell_detection(mixed $data): mixed
     {
-        return stripos(self::text($data), "<script") !== false ? 1 : 0;
+        $php = stripos(" " . (string) $data, "<?php");
+
+        if ($php !== false)
+        {
+            return 1;
+        }
+
+        return $data;
     }
 
     /**
-     * @param mixed $data
-     * @return int 1 | 0
-     */
-    public static function shell_detection(mixed $data) : int
-    {
-        return stripos(self::text($data), "<?php") !== false ? 1 : 0;
-    }
-
-    /**
-     * @param mixed $password
+     * @param string $password
      * @return string
      */
-    public static function create_password(mixed $password) : string
+    public static function create_password(string $password): string
     {
-        return password_hash(self::text($password), PASSWORD_BCRYPT);
+        return password_hash($password, PASSWORD_BCRYPT);
     }
 
     /**
-     * @param mixed $password
-     * @param mixed $hash
-     * @return int 1 | 0
+     * @param string $password
+     * @param string $hash
+     * @return int
      */
-    public static function verify_password(mixed $password, mixed $hash) : int
+    public static function verify_password(string $password, string $hash): int
     {
-        if (!is_string($hash) || $hash === "")
+        if (is_string($hash) && strpos($hash, '$2y$') === 0)
         {
-            return 0;
+            return (password_verify($password, $hash) ? 1 : 0);
         }
 
-        return password_verify(self::text($password), $hash) ? 1 : 0;
+        $legacy = @hex2bin($hash);
+
+        if ($legacy !== false)
+        {
+            return (password_verify($password, $legacy) ? 1 : 0);
+        }
+
+        return 0;
     }
 
     /**
-     * @param mixed $username
+     * @param string $username
      * @return string
      */
-    public static function fix_username(mixed $username) : string
+    public static function fix_username(string $username): string
     {
-        return strtolower(preg_replace("@[^a-z0-9]+@i", "", self::text($username)) ?? "");
-    }
-
-    /**
-     * Güvenli dizeye çevirme / Safe string conversion.
-     *
-     * @param mixed $value
-     * @return string
-     */
-    private static function text(mixed $value) : string
-    {
-        if (is_string($value))
-        {
-            return $value;
-        }
-
-        if (is_scalar($value))
-        {
-            return (string)$value;
-        }
-
-        if (is_object($value) && method_exists($value, "__toString"))
-        {
-            return (string)$value;
-        }
-
-        return "";
+        return strtolower((string) preg_replace("@[^a-z0-9]+@i", "", $username));
     }
 
 }

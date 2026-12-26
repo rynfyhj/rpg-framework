@@ -1,15 +1,11 @@
 <?php
 
-if (is_file(__DIR__."/../vendor/autoload.php"))
-{
-    require_once __DIR__."/../vendor/autoload.php";
-}
-
-require_once __DIR__."/settings.php";
-require_once __DIR__."/security.php";
-require_once __DIR__."/route.php";
-require_once __DIR__."/init.php";
-require_once __DIR__."/log.php";
+// System
+require __DIR__."/settings.php";
+require __DIR__."/security.php";
+require __DIR__."/route.php";
+require __DIR__."/init.php";
+require __DIR__."/log.php";
 
 $settings = new settings;
 $security = new security;
@@ -18,12 +14,12 @@ $init     = new init;
 $log      = new log;
 
 // Config
-require_once settings::$root."/app/root/config.php";
+require settings::$root."/app/root/config.php";
 
 // Database
-require_once __DIR__."/database/driver.php";
-require_once __DIR__."/database/model.php";
+require __DIR__."/database/driver.php";
+require __DIR__."/database/model.php";
+model::load_config();
 
 // Framework
-require_once __DIR__."/rpg.php";
-require_once __DIR__."/compat.php";
+require __DIR__."/rpg.php";

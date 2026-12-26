@@ -4,179 +4,156 @@ class log
 {
 
     /**
-     * @param \Throwable $e
-     * @return void
+     * @param Throwable $e
+     * @return int|false
      */
-    public static function error_response(Throwable $e) : void
+    public static function error_response(Throwable $e): int|false
     {
         $error = [
-            "Line" => $e->getLine(),
-            "Status" => get_class($e),
-            "File" => $e->getFile(),
-            "Message" => $e->getMessage(),
+            "Status"      => "Error",
+            "File"        => $e->getFile(),
+            "Line"        => $e->getLine(),
+            "Message"     => $e->getMessage(),
             "Stack Trace" => explode("\n", $e->getTraceAsString())
         ];
 
-        $json = json_encode($error, JSON_INVALID_UTF8_IGNORE);
-
-        if (settings::$logs == 1)
-        {
-            @file_put_contents
-            (
-                settings::$root."/system/logs/error/".settings::$date.".json",
-                $json."\n", FILE_APPEND | LOCK_EX
-            );
-        }
+        $json = json_encode($error, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         if (!headers_sent())
         {
+            header("Content-Type: application/json; charset=UTF-8");
             http_response_code(500);
         }
 
-        if (class_exists("rpg", false) && rpg::is_api())
+        echo $json;
+
+        if (settings::$logs == 1)
         {
-            if (!headers_sent())
+            $path = settings::$root."/system/logs/error/".settings::$date.".json";
+            $dir = dirname($path);
+
+            if (!is_dir($dir))
             {
-                header("Content-Type: application/json");
+                mkdir($dir, 0775, true);
             }
 
-            echo settings::$debug ? $json : json_encode(["status" => "error", "message" => "Internal Server Error"]);
-            return;
+            return file_put_contents($path, $json."\n", FILE_APPEND | LOCK_EX);
         }
 
-        if (class_exists("rpg", false) && is_file(settings::$root."/system/templates/500.html"))
-        {
-            $data = rpg::language();
-            $data->error_detail = settings::$debug
-                ? $e->getMessage()." (".$e->getFile().":".$e->getLine().")"
-                : "";
-
-            rpg::template("500", $data);
-            return;
-        }
-
-        if (settings::$debug)
-        {
-            echo $json;
-        }
-        else
-        {
-            echo json_encode(["status" => "error", "message" => "Internal Server Error"]);
-        }
+        return false;
     }
 
-    /** @return string */
-    public static function request() : string
+    /**
+     * @return string
+     */
+    public static function request(): string
     {
         $request = new stdClass;
-
-        $request->status    = http_response_code() ?: settings::$status;
         $request->time      = settings::$time;
-        $request->date      = settings::$date;
-        $request->ip        = settings::$ip;
-        $request->host      = settings::$scheme."://".settings::$host;
+        $request->protocol  = settings::$protocol;
+        $request->method    = settings::$method;
+        $request->host      = settings::$host;
+        $request->port      = settings::$port;
+        $request->path      = settings::$uri;
         $request->request   = settings::$method." ".settings::$uri." ".settings::$protocol;
         $request->useragent = settings::$ua;
 
-        return json_encode($request, JSON_INVALID_UTF8_IGNORE) ?: "{}";
-    }
-
-    /** @return int|false */
-    public static function access() : int|false
-    {
-        return @file_put_contents
-        (
-            settings::$root."/system/logs/access/".settings::$date.".json",
-            self::request()."\n", FILE_APPEND | LOCK_EX
-        );
+        return (string) json_encode($request, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_IGNORE);
     }
 
     /**
-     * @param int $line
-     * @param int $return
-     * @return string|\stdClass
+     * @return int|false
      */
-    public static function access_logs(int $line = 10, int $return = 0) : string|stdClass
+    public static function access(): int|false
     {
-        return self::read("access", $line, $return);
-    }
+        $path = settings::$root."/system/logs/access/".settings::$date.".json";
+        $dir = dirname($path);
 
-    /**
-     * @param int $line
-     * @param int $return
-     * @return string|\stdClass
-     */
-    public static function error_logs(int $line = 10, int $return = 0) : string|stdClass
-    {
-        return self::read("error", $line, $return);
-    }
-
-    /**
-     * @param string $type
-     * @param int $line
-     * @param int $return
-     * @return string|\stdClass
-     */
-    private static function read(string $type, int $line, int $return) : string|stdClass
-    {
-        $log_path = settings::$root."/system/logs/".$type."/".settings::$date.".json";
-
-        $entries = [];
-        $line = max(0, (int)$line);
-
-        if ($line > 0 && is_file($log_path))
+        if (!is_dir($dir))
         {
-            $content = @file_get_contents($log_path);
-
-            if ($content !== false)
-            {
-                foreach (array_reverse(explode("\n", $content)) as $row)
-                {
-                    $row = trim($row);
-
-                    if ($row !== "" && json_decode($row) !== null)
-                    {
-                        $entries[] = $row;
-
-                        if (count($entries) >= $line)
-                        {
-                            break;
-                        }
-                    }
-                }
-            }
+            mkdir($dir, 0775, true);
         }
 
-        $json = "[".implode(",", $entries)."]";
+        return file_put_contents($path, self::request()."\n", FILE_APPEND | LOCK_EX);
+    }
+
+    /**
+     * @param int $line
+     * @param int $return
+     * @return mixed
+     */
+    public static function access_logs(int $line = 10, int $return = 0): mixed
+    {
+        $path = settings::$root."/system/logs/access/".settings::$date.".json";
+
+        if (!is_file($path))
+        {
+            $access_logs = "[]";
+        }
+        else
+        {
+            $log = file_get_contents($path);
+            $parse = array_reverse(explode("\n", (string) $log));
+            $build = implode(",", array_slice($parse, 1, $line));
+            $access_logs = "[".ltrim($build, ",")."]";
+        }
 
         if ($return == 1)
         {
-            return self::obj(json_decode($json));
+            return self::obj(json_decode($access_logs));
         }
 
-        if (!headers_sent())
+        header("Content-Type: application/json; charset=UTF-8");
+        echo $access_logs;
+        return null;
+    }
+
+    /**
+     * @param int $line
+     * @param int $return
+     * @return mixed
+     */
+    public static function error_logs(int $line = 10, int $return = 0): mixed
+    {
+        $path = settings::$root."/system/logs/error/".settings::$date.".json";
+
+        if (!is_file($path))
         {
-            header("Content-Type: application/json");
+            $error_logs = "[]";
+        }
+        else
+        {
+            $log = file_get_contents($path);
+            $parse = array_reverse(explode("\n", (string) $log));
+            $build = implode(",", array_slice($parse, 1, $line));
+            $error_logs = "[".ltrim($build, ",")."]";
         }
 
-        return $json;
+        if ($return == 1)
+        {
+            return self::obj(json_decode($error_logs));
+        }
+
+        header("Content-Type: application/json; charset=UTF-8");
+        echo $error_logs;
+        return null;
     }
 
     /**
      * @param mixed $array
      * @return \stdClass
      */
-    public static function obj(mixed $array) : stdClass
+    public static function obj(mixed $array): \stdClass
     {
         $data = new stdClass;
         $super = "_";
 
-        if (!is_array($array) && !is_object($array))
+        if (!is_array($array))
         {
             return $data;
         }
 
-        foreach ((array)$array as $key => $val)
+        foreach ($array as $key => $val)
         {
             $key = $super.$key;
             $data->$key = $val;

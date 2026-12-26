@@ -1,36 +1,176 @@
 <?php
 
-/**
- * Sürücü bağımsız akışlı sorgu modeli.
- * Driver-agnostic fluent query model.
- */
 abstract class model
 {
 
-    protected driver $db;
+    public static function load_config() : void
+    {
+        $env = array(
+            "RPG_DB_DRIVER"  => "driver",
+            "RPG_DB_HOST"    => "db_host",
+            "RPG_DB_PORT"    => "db_port",
+            "RPG_DB_USER"    => "db_user",
+            "RPG_DB_PASS"    => "db_pass",
+            "RPG_DB_NAME"    => "db_name",
+            "RPG_DB_PATH"    => "db_path",
+            "RPG_DB_CHARSET" => "db_charset",
+            "RPG_MAIL_HOST"  => "mail_host",
+            "RPG_MAIL_PORT"  => "mail_port",
+            "RPG_MAIL_USER"  => "mail_user",
+            "RPG_MAIL_PASS"  => "mail_pass",
+            "RPG_MAIL_NAME"  => "mail_name",
+            "RPG_SITE_URL"   => "site_url",
+            "RPG_SITE_NAME"  => "site_name",
+        );
 
-    /** @var array<int,string> */
-    protected array $where = [];
+        foreach ($env as $key => $property)
+        {
+            $value = getenv($key);
+            if ($value === false || $value === "") { continue; }
+            if (!property_exists('config', $property)) { continue; }
+            if ($property === "db_port" || $property === "mail_port") {
+                config::${$property} = (int) $value;
+            } else {
+                config::${$property} = $value;
+            }
+        }
 
-    /** @var array<string,mixed> */
-    protected array $where_params = [];
+        if ((string)config::$driver === "sqlite" && (string)(config::$db_path ?? "") === "")
+        {
+            $name = (string) config::$db_name;
+            if ($name === "" || $name === ":memory:" || strpos($name, "/") !== false) {
+                config::$db_path = $name;
+            } else {
+                config::$db_path = settings::$root."/database/".$name.".sqlite";
+            }
+        }
+    }
 
-    protected ?string $limit = null;
+    protected $db;
 
-    protected int $offset = 0;
+    protected $where;
 
-    protected ?string $order_by = null;
+    protected $where_params = array();
 
-    /** @var int 0 = tek satır, 1 = tüm satırlar / single vs all rows */
-    protected int $all = 0;
+    protected $limit;
+
+    protected $order_by;
+
+    protected $all = 0;
 
     public function __construct()
     {
-        $this->db = driver::instance();
+        $this->db = new driver;
     }
 
-    /** @return static */
-    public function all() : self
+    /**
+     * @param mixed $name
+     * @return string
+     */
+    protected function safe_identifier(mixed $name): string
+    {
+        if (!is_string($name) || !preg_match('/^[a-zA-Z0-9_]+$/', $name))
+        {
+            throw new InvalidArgumentException("Invalid identifier: ".$name);
+        }
+
+        return $name;
+    }
+
+    /**
+     * @param mixed $name
+     * @return string
+     */
+    protected function quote_identifier(mixed $name): string
+    {
+        return $this->db->quote_identifier($this->safe_identifier($name));
+    }
+
+    /**
+     * @param mixed $fields
+     * @return array<int,string>
+     */
+    protected function safe_fields(mixed $fields): array
+    {
+        if (is_array($fields))
+        {
+            $safe = array();
+
+            foreach ($fields as $field)
+            {
+                $safe[] = $this->safe_field($field);
+            }
+
+            return implode(",", $safe);
+        }
+
+        if (is_string($fields) && strpos($fields, ",") !== false)
+        {
+            $parts = explode(",", $fields);
+            $safe = array();
+
+            foreach ($parts as $field)
+            {
+                $safe[] = $this->safe_field($field);
+            }
+
+            return implode(",", $safe);
+        }
+
+        return $this->safe_field($fields);
+    }
+
+    /**
+     * @param mixed $field
+     * @return string
+     */
+    protected function safe_field(mixed $field): string
+    {
+        $field = trim((string) $field);
+
+        if ($field === "*")
+        {
+            return "*";
+        }
+
+        if (preg_match('/^[a-zA-Z0-9_]+(\s+AS\s+[a-zA-Z0-9_]+)?$/i', $field))
+        {
+            $parts = preg_split('/\s+AS\s+/i', $field);
+            $name = $this->quote_identifier($parts[0]);
+
+            if (isset($parts[1]))
+            {
+                return $name." AS ".$this->quote_identifier($parts[1]);
+            }
+
+            return $name;
+        }
+
+        if (preg_match('/^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/', $field))
+        {
+            $parts = explode(".", $field);
+            return $this->quote_identifier($parts[0]).".".$this->quote_identifier($parts[1]);
+        }
+
+        throw new InvalidArgumentException("Invalid field: ".$field);
+    }
+
+    /**
+     * @return void
+     */
+    protected function reset_query(): void
+    {
+        $this->where = null;
+        $this->where_params = array();
+        $this->limit = null;
+        $this->order_by = null;
+        $this->all = 0;
+    }
+
+    /**
+     * @return self
+     */
+    public function all(): self
     {
         $this->all = 1;
 
@@ -41,220 +181,129 @@ abstract class model
      * @param string $name
      * @param string $operator
      * @param mixed $value
-     * @return static
-     * @throws \InvalidArgumentException
+     * @return self
      */
-    public function where(string $name, string $operator, mixed $value) : self
+    public function where(string $name, string $operator, mixed $value): self
     {
-        return $this->add_condition("AND", $name, $operator, $value);
-    }
+        $plain = $this->safe_identifier($name);
+        $name = $this->quote_identifier($plain);
+        $operator = strtoupper(trim($operator));
+        $allowed = ["=", "!=", "<>", ">", "<", ">=", "<=", "LIKE"];
 
-    /**
-     * @param string $name
-     * @param string $operator
-     * @param mixed $value
-     * @return static
-     * @throws \InvalidArgumentException
-     */
-    public function or_where(string $name, string $operator, mixed $value) : self
-    {
-        return $this->add_condition("OR", $name, $operator, $value);
-    }
-
-    /**
-     * @param string $name
-     * @param string $operator
-     * @param mixed $value
-     * @return static
-     * @throws \InvalidArgumentException
-     */
-    private function add_condition(string $connector, string $name, string $operator, mixed $value) : self
-    {
-        $column   = $this->db->quote_identifier($name);
-        $operator = strtolower(trim($operator));
-
-        $operators = [
-            "="        => "=",
-            "!="       => "!=",
-            "<>"       => "<>",
-            "<"        => "<",
-            ">"        => ">",
-            "<="       => "<=",
-            ">="       => ">=",
-            "like"     => "LIKE",
-            "not like" => "NOT LIKE",
-        ];
-
-        if (!isset($operators[$operator]))
+        if (!in_array($operator, $allowed, true))
         {
-            throw new InvalidArgumentException("Invalid SQL operator: ".$operator);
+            throw new InvalidArgumentException("Invalid operator: ".$operator);
         }
 
-        $sql_operator = $operators[$operator];
-
-        if ($value === null && in_array($sql_operator, ["=", "!=", "<>"], true))
-        {
-            $this->where[] = $connector." ".$column.($sql_operator === "=" ? " IS NULL" : " IS NOT NULL");
-
-            return $this;
-        }
-
-        $param = ":where_".count($this->where_params);
-
-        $this->where[] = $connector." ".$column." ".$sql_operator." ".$param;
-        $this->where_params[$param] = $value;
+        $param = ":where_".$plain;
+        $this->where = $name." ".$operator." ".$param;
+        $this->where_params = array($param => $value);
 
         return $this;
     }
 
     /**
-     * @param string $name
-     * @param array<int,mixed> $values
-     * @return static
-     * @throws \InvalidArgumentException
+     * @param mixed $fields
+     * @return self
      */
-    public function where_in(string $name, array $values) : self
+    public function limit(mixed $fields): self
     {
-        $column = $this->db->quote_identifier($name);
-
-        if (empty($values))
+        if (is_array($fields))
         {
-            $this->where[] = "AND 1 = 0";
+            $parts = array();
 
-            return $this;
-        }
-
-        $params = [];
-
-        foreach (array_values($values) as $i => $value)
-        {
-            $key = ":in_".count($this->where_params)."_".$i;
-            $params[] = $key;
-            $this->where_params[$key] = $value;
-        }
-
-        $this->where[] = "AND ".$column." IN (".implode(", ", $params).")";
-
-        return $this;
-    }
-
-    /**
-     * @param string $name
-     * @param bool $not
-     * @return static
-     * @throws \InvalidArgumentException
-     */
-    public function where_null(string $name, bool $not = false) : self
-    {
-        $this->where[] = "AND ".$this->db->quote_identifier($name).($not ? " IS NOT NULL" : " IS NULL");
-
-        return $this;
-    }
-
-    /**
-     * `limit(10)`, `limit(0, 10)` veya `limit([0, 10])` kabul eder.
-     *
-     * @param int|string|array<int,int|string> $fields
-     * @return static
-     * @throws \InvalidArgumentException
-     */
-    public function limit(int|string|array $fields) : self
-    {
-        $parts  = is_array($fields) ? $fields : explode(",", (string)$fields);
-        $limits = [];
-
-        foreach ($parts as $part)
-        {
-            $value = filter_var(trim((string)$part), FILTER_VALIDATE_INT, ["options" => ["min_range" => 0]]);
-
-            if ($value === false)
+            foreach ($fields as $field)
             {
-                throw new InvalidArgumentException("Invalid limit value: ".$part);
+                $parts[] = (int) $field;
             }
 
-            $limits[] = $value;
-        }
-
-        if (count($limits) === 2)
-        {
-            $this->offset = $limits[0];
-            $this->limit  = (string)$limits[1];
-        }
-        elseif (count($limits) === 1)
-        {
-            $this->limit = (string)$limits[0];
+            if (count($parts) == 1)
+            {
+                $this->limit = (string) $parts[0];
+            }
+            else if (count($parts) >= 2)
+            {
+                $this->limit = ((int) $parts[1])." OFFSET ".((int) $parts[0]);
+            }
         }
         else
         {
-            throw new InvalidArgumentException("Invalid limit");
-        }
+            $value = trim((string) $fields);
 
-        return $this;
-    }
-
-    /** @return static */
-    public function offset(int $offset) : self
-    {
-        if ($offset < 0)
-        {
-            throw new InvalidArgumentException("Invalid offset");
-        }
-
-        $this->offset = $offset;
-
-        return $this;
-    }
-
-    /**
-     * @param string|array<int,string> $fields
-     * @return static
-     */
-    public function order_by(string|array $fields) : self
-    {
-        $items = is_array($fields) ? $fields : explode(",", (string)$fields);
-        $parts = [];
-
-        foreach ($items as $item)
-        {
-            foreach ((preg_split("/\s+/", trim((string)$item)) ?: []) as $token)
+            if (preg_match('/^\d+$/', $value))
             {
-                if ($token === "")
-                {
-                    continue;
-                }
-
-                $direction = strtoupper($token);
-
-                if (($direction === "ASC" || $direction === "DESC") && !empty($parts))
-                {
-                    $parts[count($parts) - 1] .= " ".$direction;
-                }
-                else
-                {
-                    $parts[] = $this->db->quote_identifier($token);
-                }
+                $this->limit = (string) ((int) $value);
+            }
+            else if (preg_match('/^\d+\s*,\s*\d+$/', $value))
+            {
+                $parts = array_map('intval', preg_split('/\s*,\s*/', $value));
+                $this->limit = ((int) $parts[1])." OFFSET ".((int) $parts[0]);
             }
         }
 
-        $this->order_by = implode(", ", $parts);
+        return $this;
+    }
+
+    /**
+     * @param mixed $fields
+     * @return self
+     */
+    public function order_by(mixed $fields): self
+    {
+        if (is_array($fields))
+        {
+            $column = $this->quote_identifier($fields[0] ?? "");
+            $direction = strtoupper($fields[1] ?? "ASC");
+
+            if (!in_array($direction, ["ASC", "DESC"], true))
+            {
+                $direction = "ASC";
+            }
+
+            $this->order_by = $column." ".$direction;
+        }
+        else if (is_string($fields) && $fields !== "")
+        {
+            $parts = preg_split('/\s+/', trim($fields));
+            $column = $this->quote_identifier($parts[0] ?? "");
+            $direction = strtoupper($parts[1] ?? "ASC");
+
+            if (!in_array($direction, ["ASC", "DESC"], true))
+            {
+                $direction = "ASC";
+            }
+
+            $this->order_by = $column." ".$direction;
+        }
 
         return $this;
     }
 
     /**
-     * Tek satırda `stdClass` veya kayıt yoksa `null`, `all()` ile `stdClass { ->rows: array }` döner.
-     *
      * @param string $table
-     * @param string|array<int,string>|null $fields
-     * @return \stdClass|null
+     * @param mixed $fields
+     * @return mixed
      */
-    public function select(string $table, string|array|null $fields = null) : ?stdClass
+    public function select(string $table, mixed $fields = null): mixed
     {
-        $sql = "SELECT ".$this->build_columns($fields)." FROM ".$this->db->quote_identifier($table);
+        $table = $this->quote_identifier($table);
 
-        if (!empty($this->where))
+        if ($fields == null)
         {
-            $sql .= " WHERE ".$this->build_conditions();
+            $fields = "*";
+        }
+        else
+        {
+            $fields = $this->safe_fields($fields);
+        }
+
+        $sql = "SELECT $fields FROM $table";
+        $params = array();
+
+        if ($this->where != null)
+        {
+            $sql .= " WHERE ".$this->where;
+            $params = $this->where_params;
         }
 
         if ($this->order_by != null)
@@ -262,68 +311,45 @@ abstract class model
             $sql .= " ORDER BY ".$this->order_by;
         }
 
-        $limit_sql = $this->db->limit_sql($this->limit, $this->offset);
-
-        if ($limit_sql !== "")
+        if ($this->limit != null)
         {
-            $sql .= $limit_sql;
+            $sql .= " LIMIT ".$this->limit;
         }
 
-        try
+        $query = $this->db->prepare($sql);
+
+        foreach ($params as $key => $value)
         {
-            if (!empty($this->where))
-            {
-                $query = $this->db->prepare($sql);
-                $this->db->auto_bind($query, $this->where_params);
-                $this->db->execute($query);
-            }
-            else
-            {
-                $query = $this->db->query($sql);
-            }
-
-            if ($this->all === 0)
-            {
-                $row = $this->db->fetch($query);
-
-                return $row instanceof stdClass ? $row : null;
-            }
-
-            $result = new stdClass;
-            $result->rows = [];
-
-            while ($row = $this->db->fetch($query))
-            {
-                $result->rows[] = $row;
-            }
-
-            return $result;
+            $this->db->bind($query, $key, $value);
         }
-        finally
+
+        $this->db->execute($query);
+
+        $all = $this->all;
+        $this->reset_query();
+
+        if ($all == 0)
         {
-            $this->reset();
+            $row = $this->db->fetch($query);
+
+            if (!$row)
+            {
+                return $this->fetch(array());
+            }
+
+            return $this->fetch($row);
         }
-    }
 
-    /**
-     * @param string $table
-     * @param string|array<int,string>|null $fields
-     * @return \stdClass|null
-     */
-    public function first(string $table, string|array|null $fields = null) : ?stdClass
-    {
-        return $this->limit(1)->select($table, $fields);
-    }
+        $result = array();
+        $i = 0;
 
-    /**
-     * @param string $table
-     * @param string|int $id
-     * @param string $column
-     * @return \stdClass|null
-     */
-    public function find(string $table, string|int $id, string $column = "id") : ?stdClass
-    {
-        return $this->where($column, "=", $id)->select($table);
+        while ($data = $this->db->fetch($query))
+        {
+            $result[$i] = $data;
+            $i++;
+        }
+
+        return $this->fetch($result);
     }
 
     /**
@@ -331,25 +357,27 @@ abstract class model
      * @param array<string,mixed> $data
      * @return bool
      */
-    public function insert(string $table, array $data = array()) : bool
+    public function insert(string $table, array $data = array()): bool
     {
-        if (empty($data))
+        $table = $this->quote_identifier($table);
+
+        $keys = array_keys($data);
+        $safe_keys = array();
+        $placeholders = array();
+
+        foreach ($keys as $key)
         {
-            throw new InvalidArgumentException("Insert data cannot be empty");
+            $safe_key = $this->safe_identifier($key);
+            $safe_keys[] = $this->db->quote_identifier($safe_key);
+            $placeholders[] = ":".$safe_key;
         }
 
-        return $this->db->insert($table, $data);
-    }
+        $sql = "INSERT INTO $table (".implode(",", $safe_keys).") VALUES (".implode(",", $placeholders).")";
 
-    /**
-     * @param string $table
-     * @param array<string,mixed> $data
-     * @param string $id
-     * @return string|int
-     */
-    public function insert_get_id(string $table, array $data, string $id = "id") : string|int
-    {
-        return $this->db->insert_get_id($table, $data, $id);
+        $query = $this->db->prepare($sql);
+        $this->db->auto_bind($query, $data);
+
+        return $this->db->execute($query);
     }
 
     /**
@@ -358,39 +386,23 @@ abstract class model
      * @param array<string,mixed> $where
      * @return bool
      */
-    public function update(string $table, array $data, array $where) : bool
+    public function update(string $table, array $data, array $where): bool
     {
-        if (empty($data) || empty($where))
-        {
-            throw new InvalidArgumentException("Update data and where cannot be empty");
-        }
+        $table = $this->quote_identifier($table);
 
-        $set         = [];
-        $conditions  = [];
-        $bind        = [];
-        $i           = 0;
+        $column_plain = $this->safe_identifier((string) key($data));
+        $column = $this->db->quote_identifier($column_plain);
+        $where_plain = $this->safe_identifier((string) key($where));
+        $where_column = $this->db->quote_identifier($where_plain);
 
-        foreach ($data as $column => $value)
-        {
-            $key      = ":set_".$i++;
-            $set[]    = $this->db->quote_identifier((string)$column)." = ".$key;
-            $bind[$key] = $value;
-        }
-
-        $i = 0;
-
-        foreach ($where as $column => $value)
-        {
-            $key        = ":where_".$i++;
-            $conditions[] = $this->db->quote_identifier((string)$column)." = ".$key;
-            $bind[$key] = $value;
-        }
-
-        $sql  = "UPDATE ".$this->db->quote_identifier($table)." SET ".implode(", ", $set);
-        $sql .= " WHERE ".implode(" AND ", $conditions);
+        $sql  = "UPDATE $table SET ".$column." = :set_value";
+        $sql .= " WHERE ".$where_column." = :where_value";
 
         $query = $this->db->prepare($sql);
-        $this->db->auto_bind($query, $bind);
+        $this->db->bind($query, ":set_value", current($data));
+        $this->db->bind($query, ":where_value", current($where));
+
+        $this->reset_query();
 
         return $this->db->execute($query);
     }
@@ -400,28 +412,18 @@ abstract class model
      * @param array<string,mixed> $where
      * @return bool
      */
-    public function delete(string $table, array $where) : bool
+    public function delete(string $table, array $where): bool
     {
-        if (empty($where))
-        {
-            throw new InvalidArgumentException("Delete where cannot be empty");
-        }
+        $table = $this->quote_identifier($table);
+        $where_plain = $this->safe_identifier((string) key($where));
+        $where_column = $this->db->quote_identifier($where_plain);
 
-        $conditions = [];
-        $bind       = [];
-        $i          = 0;
-
-        foreach ($where as $column => $value)
-        {
-            $key          = ":where_".$i++;
-            $conditions[] = $this->db->quote_identifier((string)$column)." = ".$key;
-            $bind[$key]   = $value;
-        }
-
-        $sql = "DELETE FROM ".$this->db->quote_identifier($table)." WHERE ".implode(" AND ", $conditions);
+        $sql = "DELETE FROM $table WHERE ".$where_column." = :where_value";
 
         $query = $this->db->prepare($sql);
-        $this->db->auto_bind($query, $bind);
+        $this->db->bind($query, ":where_value", current($where));
+
+        $this->reset_query();
 
         return $this->db->execute($query);
     }
@@ -431,109 +433,54 @@ abstract class model
      * @param array<string,mixed>|null $where
      * @return mixed
      */
-    public function fetchColumn(string $table, ?array $where = null) : mixed
+    public function fetchColumn(string $table, ?array $where = null): mixed
     {
-        $sql  = "SELECT COUNT(*) FROM ".$this->db->quote_identifier($table);
-        $bind = [];
+        $table = $this->quote_identifier($table);
+        $sql = "SELECT COUNT(*) FROM $table";
+        $params = array();
 
-        if (!empty($where))
+        if (is_array($where) && !empty($where))
         {
-            $conditions = [];
-            $i          = 0;
-
-            foreach ($where as $column => $value)
-            {
-                $key          = ":where_".$i++;
-                $conditions[] = $this->db->quote_identifier((string)$column)." = ".$key;
-                $bind[$key]   = $value;
-            }
-
-            $sql .= " WHERE ".implode(" AND ", $conditions);
+            $where_plain = $this->safe_identifier((string) key($where));
+            $where_column = $this->db->quote_identifier($where_plain);
+            $sql .= " WHERE ".$where_column." = :where_value";
+            $params[":where_value"] = current($where);
         }
 
-        if (!empty($bind))
+        $query = $this->db->prepare($sql);
+
+        foreach ($params as $key => $value)
         {
-            $query = $this->db->prepare($sql);
-            $this->db->auto_bind($query, $bind);
-            $this->db->execute($query);
+            $this->db->bind($query, $key, $value);
         }
-        else
-        {
-            $query = $this->db->query($sql);
-        }
+
+        $this->db->execute($query);
+
+        $this->reset_query();
 
         return $this->db->fetchColumn($query);
     }
 
     /**
-     * @param callable $callback
-     * @return mixed
-     */
-    public function transaction(callable $callback) : mixed
-    {
-        return $this->db->transaction($callback);
-    }
-
-    /**
-     * @param string|array<int,string>|null $fields
-     * @return string
-     */
-    private function build_columns(string|array|null $fields) : string
-    {
-        if ($fields === null)
-        {
-            return "*";
-        }
-
-        $items   = is_array($fields) ? $fields : explode(",", (string)$fields);
-        $columns = [];
-
-        foreach ($items as $item)
-        {
-            $item = trim((string)$item);
-
-            if ($item === "*")
-            {
-                $columns[] = "*";
-            }
-            else
-            {
-                $columns[] = $this->db->quote_identifier($item);
-            }
-        }
-
-        return implode(",", $columns);
-    }
-
-    /** @return string */
-    private function build_conditions() : string
-    {
-        $conditions = [];
-
-        foreach ($this->where as $i => $condition)
-        {
-            $conditions[] = $i === 0 ? (preg_replace("/^(AND|OR)\s+/", "", $condition) ?? $condition) : $condition;
-        }
-
-        return implode(" ", $conditions);
-    }
-
-    /**
-     * @deprecated Yalnızca geriye dönük uyum için; yeni kodlarda `all()->select()->rows` kullanın.
      * @param mixed $array
-     * @return \stdClass
+     * @return object
      */
-    public function fetch(mixed $array) : stdClass
+    public function fetch(mixed $array): object
     {
         $data = new stdClass;
         $super = "_";
 
-        if (!is_array($array) && !is_object($array))
+        if (is_object($array))
+        {
+            $array = get_object_vars($array);
+        }
+
+        if (!is_array($array))
         {
             return $data;
         }
 
-        foreach ((array)$array as $key => $val)
+        foreach ($array as $key => $val)
         {
             if (is_int($key))
             {
@@ -544,17 +491,6 @@ abstract class model
         }
 
         return $data;
-    }
-
-    /** @return void */
-    private function reset() : void
-    {
-        $this->where        = [];
-        $this->where_params = [];
-        $this->limit        = null;
-        $this->offset       = 0;
-        $this->order_by     = null;
-        $this->all          = 0;
     }
 
 }

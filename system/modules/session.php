@@ -9,39 +9,44 @@ class session extends model
         $this->start();
     }
 
-    /** @return void */
-    public function start() : void
+    /**
+     * @return void
+     */
+    public function start(): void
     {
-        if (session_status() === PHP_SESSION_ACTIVE)
+        if (session_status() === PHP_SESSION_NONE)
         {
-            return;
+            session_name("user");
+            session_start();
         }
-
-        if (headers_sent())
-        {
-            return;
-        }
-
-        session_name("user");
-        session_start();
     }
 
-    /** @return int */
-    public function count() : int
+    /**
+     * @return int
+     */
+    public function count(): int
     {
-        $query = $this->db->query("SELECT COUNT(*) FROM sessions");
+        $query = $this->db->prepare("SELECT COUNT(*) FROM ".$this->db->quote_identifier("sessions"));
+        $this->db->execute($query);
         $data = $this->db->fetchColumn($query);
 
-        return is_numeric($data) ? (int)$data : 0;
+        return $data ? (int) $data : 0;
     }
 
-    /** @return int */
-    public function online() : int
+    /**
+     * @return int
+     */
+    public function online(): int
     {
-        $query = $this->db->query("SELECT COUNT(user) FROM sessions WHERE user != 0");
+        $table = $this->db->quote_identifier("sessions");
+        $user = $this->db->quote_identifier("user");
+
+        $query = $this->db->prepare("SELECT COUNT($user) FROM $table WHERE $user != :guest");
+        $this->db->bind($query, ":guest", "0");
+        $this->db->execute($query);
         $data = $this->db->fetchColumn($query);
 
-        return is_numeric($data) ? (int)$data : 0;
+        return $data ? (int) $data : 0;
     }
 
     /**
@@ -49,78 +54,135 @@ class session extends model
      * @param string $column
      * @return mixed
      */
-    public function get(string $id, string $column) : mixed
+    public function get(string $id, string $column): mixed
     {
-        $column_sql = $this->db->quote_identifier($column);
+        $column_plain = $this->safe_identifier($column);
+        $column = $this->db->quote_identifier($column_plain);
+        $table = $this->db->quote_identifier("sessions");
+        $session = $this->db->quote_identifier("session");
 
-        $query = $this->db->prepare("SELECT ".$column_sql." FROM sessions WHERE session = :session");
+        $query = $this->db->prepare("SELECT $column FROM $table WHERE $session = :session");
         $this->db->bind($query, ":session", $id);
         $this->db->execute($query);
 
         $row = $this->db->fetch($query);
 
-        if (!$row || !isset($row->$column))
+        if (!$row)
         {
-            return 0;
+            return null;
         }
 
-        return $row->$column;
+        $data = (array) $row;
+        return $data[$column_plain] ?? null;
     }
 
     /**
      * @param string $id
-     * @return \stdClass
+     * @return mixed
      */
-    public function read(string $id) : stdClass
+    public function read(string $id): mixed
     {
-        $query = $this->db->prepare("SELECT * FROM sessions WHERE session = :session");
+        $table = $this->db->quote_identifier("sessions");
+        $session = $this->db->quote_identifier("session");
+
+        $query = $this->db->prepare("SELECT * FROM $table WHERE $session = :session");
         $this->db->bind($query, ":session", $id);
         $this->db->execute($query);
 
-        $row = $this->db->fetch($query);
+        $data = $this->db->fetch($query);
 
-        return $row instanceof stdClass ? $row : new stdClass;
+        if (!$data)
+        {
+            return $this->fetch(array());
+        }
+
+        return $this->fetch($data);
     }
 
     /**
      * @param string $id
      * @param mixed $user
-     * @return int 1 | 0
+     * @return int
      */
-    public function write(string $id, mixed $user = 0) : int
+    public function write(string $id, mixed $user = 0): int
     {
-        $array = [
+        $array = array
+        (
             "session"   => $id,
             "user"      => $user,
             "ip"        => settings::$ip,
             "timestamp" => settings::$date." ".settings::$time,
-            "browser"   => settings::$ua,
-        ];
+            "browser"   => settings::$ua
+        );
 
-        $data = $this->db->upsert("sessions", $array, ["session"]);
+        $keys = array_keys($array);
+        $quoted = array();
 
-        return $data ? 1 : 0;
+        foreach ($keys as $key)
+        {
+            $quoted[] = $this->db->quote_identifier($this->safe_identifier($key));
+        }
+
+        $fields = implode(", ", $quoted);
+        $placeholders = ":" . implode(", :", $keys);
+        $table = $this->db->quote_identifier("sessions");
+        $driver = $this->db->type();
+
+        if ($driver === "pgsql")
+        {
+            $sql = "INSERT INTO $table ($fields) VALUES ($placeholders)"
+                 . " ON CONFLICT (".$this->db->quote_identifier("session").") DO UPDATE SET "
+                 . $this->db->quote_identifier("user")." = EXCLUDED.".$this->db->quote_identifier("user").", "
+                 . $this->db->quote_identifier("ip")." = EXCLUDED.".$this->db->quote_identifier("ip").", "
+                 . $this->db->quote_identifier("timestamp")." = EXCLUDED.".$this->db->quote_identifier("timestamp").", "
+                 . $this->db->quote_identifier("browser")." = EXCLUDED.".$this->db->quote_identifier("browser");
+        }
+        else if ($driver === "sqlite")
+        {
+            $sql = "INSERT OR REPLACE INTO $table ($fields) VALUES ($placeholders)";
+        }
+        else
+        {
+            $sql = "REPLACE INTO $table ($fields) VALUES ($placeholders)";
+        }
+
+        $query = $this->db->prepare($sql);
+        $this->db->auto_bind($query, $array);
+        $data = $this->db->execute($query);
+
+        return ($data) ? 1 : 0;
     }
 
     /**
      * @param string $id
      * @return void
      */
-    public function control(string $id) : void
+    public function control(string $id): void
     {
         $user = $this->get($id, "user");
 
-        $this->write($id, $user ?: 0);
+        if ($user != 0 && $user !== null)
+        {
+            $this->write($id, $user);
+        }
+        else
+        {
+            $this->write($id);
+        }
+
         $this->clean();
     }
 
     /**
      * @param string $id
-     * @return int 1 | 0
+     * @return int
      */
-    public function destroy(string $id) : int
+    public function destroy(string $id): int
     {
-        $query = $this->db->prepare("DELETE FROM sessions WHERE session = :session");
+        $table = $this->db->quote_identifier("sessions");
+        $session = $this->db->quote_identifier("session");
+
+        $query = $this->db->prepare("DELETE FROM $table WHERE $session = :session");
         $this->db->bind($query, ":session", $id);
         $data = $this->db->execute($query);
 
@@ -128,29 +190,33 @@ class session extends model
         {
             if (session_status() === PHP_SESSION_ACTIVE)
             {
-                $_SESSION = [];
                 session_destroy();
             }
-
             return 1;
         }
 
         return 0;
     }
 
-    /** @return bool */
-    public function clean() : bool
+    /**
+     * @return bool
+     */
+    public function clean(): bool
     {
-        $limit = date("Y-m-d H:i:s", time() - 15 * 60);
+        $table = $this->db->quote_identifier("sessions");
+        $timestamp = $this->db->quote_identifier("timestamp");
+        $threshold = date("Y-m-d H:i:s", time() - (15 * 60));
 
-        $query = $this->db->prepare("DELETE FROM sessions WHERE timestamp < :timestamp");
-        $this->db->bind($query, ":timestamp", $limit);
+        $query = $this->db->prepare("DELETE FROM $table WHERE $timestamp < :threshold");
+        $this->db->bind($query, ":threshold", $threshold);
 
         return $this->db->execute($query);
     }
 
-    /** @return void */
-    public function close() : void
+    /**
+     * @return void
+     */
+    public function close(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE)
         {

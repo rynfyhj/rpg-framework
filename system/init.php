@@ -8,37 +8,43 @@ class init
         self::directory_access();
     }
 
-    /** @return void */
+    /**
+     * @return void
+     */
     public static function directory_access() : void
     {
-        $access_dir = settings::$root."/system/logs/access";
-        $error_dir  = settings::$root."/system/logs/error";
+        $checks = array(
+            settings::$root."/system/logs/access",
+            settings::$root."/system/logs/error",
+        );
 
-        foreach ([$access_dir, $error_dir] as $dir)
+        foreach ($checks as $dir)
         {
             if (!is_dir($dir))
             {
                 @mkdir($dir, 0775, true);
             }
-        }
 
-        if (!is_writable($access_dir) || !is_writable($error_dir))
-        {
-            $result = json_encode
-            ([
-                "status"  => "error",
-                "path"    => settings::$root."/system/logs",
-                "message" => "Logs directory is not writable!"
-            ]);
-
-            if (!headers_sent())
+            if (!is_dir($dir) || !is_writable($dir))
             {
-                header("Content-Type: application/json");
-                http_response_code(500);
-            }
+                $result = json_encode(
+                    [
+                        "status"  => "error",
+                        "path"    => $dir,
+                        "message" => "Directory is not writable!",
+                    ],
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                );
 
-            echo $result;
-            die();
+                if (!headers_sent())
+                {
+                    header("Content-Type: application/json; charset=UTF-8");
+                    http_response_code(500);
+                }
+
+                echo $result;
+                exit;
+            }
         }
     }
 

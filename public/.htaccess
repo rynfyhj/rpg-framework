@@ -1,5 +1,4 @@
-Options -Indexes +FollowSymLinks
-DirectoryIndex index.php
+Options +FollowSymLinks
 RewriteEngine On
 
 RewriteCond %{REQUEST_FILENAME} !-d
